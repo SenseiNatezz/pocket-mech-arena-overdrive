@@ -16,6 +16,13 @@ extends RefCounted
 
 ## Shared button behaviour: focus highlight (eased), hover grabs focus, click sound, entrance slide.
 class Base extends Button:
+	## draw_colored_polygon that skips the slivers a clip can leave (they fail to triangulate and log an
+	## error). (A method here, not a static on the outer script: inner classes naming LobbyWidgets make a
+	## reference cycle that leaks at exit.)
+	func _fill(poly: PackedVector2Array, col: Color) -> void:
+		if poly.size() >= 3 and not Geometry2D.triangulate_polygon(poly).is_empty():
+			draw_colored_polygon(poly, col)
+
 	var slide := 0.0:
 		set(v):
 			slide = v
@@ -156,7 +163,7 @@ class Card extends Base:
 		var x := lerpf(-80.0, size.x + 80.0, cycle / 0.9)
 		var band := PackedVector2Array([Vector2(x - 30, size.y), Vector2(x + 10, 0), Vector2(x + 40, 0), Vector2(x, size.y)])
 		for piece in Geometry2D.intersect_polygons(pts, band):
-			draw_colored_polygon(piece, Color(1, 1, 1, 0.07 + 0.05 * hl))
+			_fill(piece, Color(1, 1, 1, 0.07 + 0.05 * hl))
 
 	func _draw_tall() -> void:
 		var x := 20.0
@@ -246,7 +253,7 @@ class Launch extends Base:
 			for piece in Geometry2D.intersect_polygons(pts, stripe):
 				for clipped in Geometry2D.intersect_polygons(piece, PackedVector2Array([Vector2(0, 0), Vector2(sw, 0),
 						Vector2(sw, size.y), Vector2(0, size.y)])):
-					draw_colored_polygon(clipped, Color(LobbyKit.NAVY, 0.82))
+					_fill(clipped, Color(LobbyKit.NAVY, 0.82))
 		draw_line(Vector2(sw, 6), Vector2(sw, size.y - 6), Color(LobbyKit.NAVY, 0.5), 2.0)
 		# Sheen along the top and a darker lip along the bottom.
 		draw_line(Vector2(sw + 4, 2.5), Vector2(size.x - cut - 2, 2.5), Color(1, 1, 1, 0.5), 2.0)
@@ -257,7 +264,7 @@ class Launch extends Base:
 			var x := lerpf(-80.0, size.x + 80.0, cycle / 0.75)
 			var band := PackedVector2Array([Vector2(x - 26, size.y), Vector2(x + 14, 0), Vector2(x + 44, 0), Vector2(x + 4, size.y)])
 			for piece in Geometry2D.intersect_polygons(pts, band):
-				draw_colored_polygon(piece, Color(1, 1, 1, 0.4))
+				_fill(piece, Color(1, 1, 1, 0.4))
 		draw_polyline(LobbyKit.closed(pts), Color(1.0, 0.97, 0.82, 0.95), 1.5 + hl, true)
 		# Title + what it starts.
 		var x := sw + 18.0
@@ -490,3 +497,4 @@ class Frame extends Control:
 		draw_line(Vector2(PAD, HEADER), Vector2(size.x - PAD, HEADER), Color(LobbyKit.CYAN, 0.35), 1.0)
 		for i in 3:
 			draw_rect(Rect2(size.x - PAD - 6.0 - i * 9.0, HEADER - 3.0, 5, 5), Color(LobbyKit.CYAN, 0.6 - i * 0.15))
+

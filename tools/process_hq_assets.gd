@@ -76,6 +76,10 @@ const ASSETS := {
 	"weapons/rocket.png": [96, 0.15],
 	# Energy Sword (unlocked by beating VULCAN); higher cutoff drops the faint glow halo.
 	"weapons/energy_sword.png": [256, 0.25],
+	# Sector bonus-objective props (Warp Tower, Data Cache, Part Crate; raw/objectives, transparent).
+	"objectives/warp_tower.png": [256, 0.15],
+	"objectives/data_cache.png": [160, 0.15],
+	"objectives/part_crate.png": [160, 0.15],
 }
 
 
@@ -83,7 +87,7 @@ const ASSETS := {
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only: String = args[0] if not args.is_empty() else ""
-	for d in ["enemies2", "enemies3", "enemies4", "enemies5", "enemies6", "weapons"]:
+	for d in ["enemies2", "enemies3", "enemies4", "enemies5", "enemies6", "weapons", "objectives"]:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT + d))
 	for f: String in ASSETS:
 		if not f.begins_with(only):

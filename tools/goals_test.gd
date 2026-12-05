@@ -208,8 +208,9 @@ func _salvager_checks() -> void:
 	late.set("_life", 0.05)
 	await _frames(10)
 	_check("when its time runs out it gets away (escaped %d)" % _escaped, _escaped == 2 and not is_instance_valid(late))
-	await _frames(2)
-	_check("...and the HUD says so (\"%s\")" % hud._banner.text, hud._banner.text == "IT GOT AWAY...")
+	# (banners take turns - HUD BANNER_MIN_TIME - so it may follow the one before it)
+	var said := await _wait_until(func() -> bool: return hud._banner.text == "IT GOT AWAY...", 8.0)
+	_check("...and the HUD says so (\"%s\")" % hud._banner.text, said)
 	Game.bank_scrap()
 	Game.scrap_enabled = false
 
@@ -522,7 +523,8 @@ func _pool_checks() -> void:
 	_check("95%%: FINISHER on every weapon (Sniper Beam at LV 0: %s -> %s), the pool caps at %s" % [before,
 		Game.has_finisher(&"sniper"), Game.fmt_int(Game.mastery_pool)], not before and Game.has_finisher(&"sniper")
 		and Game.mastery_pool == Game.POOL_MAX and hits == [0, 1, 2, 3])
-	var shown := await _wait_until(func() -> bool: return hud._pool_toast.modulate.a > 0.9, 1.5)
+	# (toasts take turns - HUD _toast_wait - so it can follow one still on screen)
+	var shown := await _wait_until(func() -> bool: return hud._pool_toast.modulate.a > 0.9 and (hud._pool_toast.find_child("Head", true, false) as Label).text.contains("95%"), 6.0)
 	var head := (hud._pool_toast.find_child("Head", true, false) as Label).text
 	_check("a MASTERY POOL toast shows each checkpoint (\"%s\")" % head, shown and head.contains("95%"))
 	Game.pool_checkpoint.disconnect(on_cp)

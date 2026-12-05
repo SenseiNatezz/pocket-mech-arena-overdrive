@@ -7,11 +7,12 @@ extends Control
 ##   left column   nav tiles ARMORY (equipped weapon crossed with another) / HANGAR (gold badge = upgrades you
 ##                 can afford) / CUSTOMIZE (a fan deck in your colours) / WEAPON RANGE, and the MOBILE UNIT name
 ##                 plate (chassis, equipped weapon + its mastery)
-##   right column  SELECT OPERATION: CAMPAIGN (next arena's real art, arena pips) and ENDLESS (best wave, next
-##                 weapon unlock) cards, the next Hangar upgrade (scrap bar toward it) and the gold LAUNCH
-##                 button (continues the campaign; New Game the first time)
-## Portrait: logo on top, the mech in the middle, then the tiles in a row, the two cards side by side, the
-## upgrade strip and LAUNCH at the bottom (no name plate).
+##   right column  SELECT OPERATION: CAMPAIGN (next arena's real art, arena pips), ENDLESS (best wave, next
+##                 weapon unlock) and GAUNTLET (one-life run through every arena, best run) cards, the next
+##                 Hangar upgrade (scrap bar toward it) and the gold LAUNCH button (continues the campaign;
+##                 New Game the first time)
+## Portrait: logo on top, the mech in the middle, then the tiles in a row, CAMPAIGN + ENDLESS side by side,
+## GAUNTLET under them, the upgrade strip and LAUNCH at the bottom (no name plate).
 ## Sub-pages open in a glass console on the right (portrait: at the bottom) while the mech glides aside:
 ##   1 select arena (New Game + an art row per arena), 2 settings, 4 difficulty, 5 first-run tutorial offer.
 ## Full-screen pages: 3 armory (ui/armory_page.gd), 6 loadout (starting weapon, after the difficulty),
@@ -59,6 +60,8 @@ var _tiles: Array[LobbyWidgets.Tile] = []
 var _unit: LobbyWidgets.Unit
 var _campaign: LobbyWidgets.Card
 var _endless: LobbyWidgets.Card
+## GAUNTLET: the one-life run through every arena (Game.start_gauntlet).
+var _gauntlet: LobbyWidgets.Card
 var _upgrade: LobbyWidgets.Upgrade
 var _launch: LobbyWidgets.Launch
 var _pages: Array[Control] = []
@@ -340,6 +343,12 @@ func _build_lobby() -> void:
 	_endless.accent = Color(1.0, 0.56, 0.3)
 	_endless.pressed.connect(_pick_difficulty.bind(func() -> void: Game.start_endless()))
 	_lobby.add_child(_endless)
+	_gauntlet = LobbyWidgets.Card.new()
+	_gauntlet.art = ARENA_ART[ARENA_ART.size() - 1]
+	_gauntlet.art_focus = Vector2(0.5, 0.45)
+	_gauntlet.accent = Color(1.0, 0.32, 0.36)
+	_gauntlet.pressed.connect(_pick_difficulty.bind(func() -> void: Game.start_gauntlet()))
+	_lobby.add_child(_gauntlet)
 	_upgrade = LobbyWidgets.Upgrade.new()
 	_upgrade.pressed.connect(_show.bind(HANGAR_PAGE))
 	_lobby.add_child(_upgrade)
@@ -369,7 +378,7 @@ func _entrance() -> void:
 		lt.tween_property(_logo, "modulate:a", 1.0, 0.25).set_delay(0.3)
 	var order: Array = [_chips, _settings_btn, _exit_btn]
 	order.append_array(_tiles)
-	order.append_array([_unit, _campaign, _endless, _upgrade, _launch])
+	order.append_array([_unit, _campaign, _endless, _gauntlet, _upgrade, _launch])
 	var i := 0
 	for w in order:
 		if w == null:
@@ -537,6 +546,16 @@ func _refresh_lobby() -> void:
 		_endless.progress = clampf(float(Game.waves_beaten) / maxf(need, 1.0), 0.0, 1.0)
 		_endless.progress_text = "NEXT UNLOCK: %s  ·  %d / %d WAVES" % [String(unlock["name"]).to_upper(),
 			mini(Game.waves_beaten, need), need]
+	_gauntlet.kicker = "ONE-LIFE RUN"
+	_gauntlet.title = "GAUNTLET"
+	_gauntlet.info = "ALL %d ARENAS  ·  ONE LIFE  ·  NO RETRIES" % n
+	_gauntlet.progress = clampf(float(Game.gauntlet_best) / n, 0.0, 1.0)
+	if Game.gauntlet_wins > 0:
+		_gauntlet.progress_text = "COMPLETED %dx  ·  BUILD + HP CARRY OVER" % Game.gauntlet_wins
+	elif Game.gauntlet_best > 0:
+		_gauntlet.progress_text = "BEST RUN: %d / %d ARENAS" % [Game.gauntlet_best, n]
+	else:
+		_gauntlet.progress_text = "BUILD + HP CARRY ARENA TO ARENA"
 	_launch.title = "LAUNCH"
 	if Game.has_progress():
 		_launch.sub = "CONTINUE  ·  ARENA %d: %s  ·  %s" % [next + 1, next_name, Game.difficulty_name().to_upper()]
@@ -701,7 +720,9 @@ func _layout_landscape(vp: Vector2, console: Rect2) -> void:
 	if _upgrade.visible:
 		y -= 12.0 + 62.0
 		_upgrade.place(Rect2(x0, y, RIGHT_W, 62.0))
-	var ch := clampf((y - 12.0 - 120.0) / 2.0 - 12.0, 112.0, 150.0)
+	var ch := clampf((y - 12.0 - 120.0) / 3.0 - 12.0, 100.0, 150.0)
+	y -= 12.0 + ch
+	_gauntlet.place(Rect2(x0, y, RIGHT_W, ch))
 	y -= 12.0 + ch
 	_endless.place(Rect2(x0, y, RIGHT_W, ch))
 	y -= 12.0 + ch
@@ -743,6 +764,8 @@ func _layout_portrait(vp: Vector2, console: Rect2) -> void:
 		y -= 12.0 + 62.0
 		_upgrade.place(Rect2(M, y, w, 62.0))
 	var cw2 := (w - 12.0) / 2.0
+	y -= 12.0 + 124.0
+	_gauntlet.place(Rect2(M, y, w, 124.0))
 	y -= 12.0 + 150.0
 	_campaign.place(Rect2(M, y, cw2, 150.0))
 	_endless.place(Rect2(M + cw2 + 12.0, y, cw2, 150.0))
@@ -765,16 +788,17 @@ func _layout_portrait(vp: Vector2, console: Rect2) -> void:
 ## neighbour, or null = stay put), so focus never wanders off the layout.
 func _link_focus(portrait: bool) -> void:
 	var t := _tiles
-	var up_of_launch: Control = _upgrade if _upgrade.visible else (_campaign if portrait else _endless)
+	var up_of_launch: Control = _upgrade if _upgrade.visible else _gauntlet
 	var below_cards: Control = _upgrade if _upgrade.visible else _launch
 	var top_right: Control = _exit_btn if _exit_btn else null
 	if portrait:
 		for i in t.size():
 			_nav(t[i], t[i - 1] if i > 0 else null, _settings_btn, t[i + 1] if i < t.size() - 1 else null,
 				_campaign if i < 2 else _endless)
-		_nav(_campaign, null, t[0], _endless, below_cards)
-		_nav(_endless, _campaign, t[3], null, below_cards)
-		_nav(_upgrade, null, _campaign, null, _launch)
+		_nav(_campaign, null, t[0], _endless, _gauntlet)
+		_nav(_endless, _campaign, t[3], null, _gauntlet)
+		_nav(_gauntlet, null, _campaign, null, below_cards)
+		_nav(_upgrade, null, _gauntlet, null, _launch)
 		_nav(_launch, null, up_of_launch, null, null)
 		_nav(_settings_btn, null, null, top_right, t[3])
 		if _exit_btn:
@@ -785,8 +809,9 @@ func _link_focus(portrait: bool) -> void:
 	_nav(t[2], null, t[0], t[3], null)
 	_nav(t[3], t[2], t[1], _endless, null)
 	_nav(_campaign, t[1], _settings_btn, null, _endless)
-	_nav(_endless, t[3], _campaign, null, below_cards)
-	_nav(_upgrade, t[3], _endless, null, _launch)
+	_nav(_endless, t[3], _campaign, null, _gauntlet)
+	_nav(_gauntlet, t[3], _endless, null, below_cards)
+	_nav(_upgrade, t[3], _gauntlet, null, _launch)
 	_nav(_launch, t[3], up_of_launch, null, null)
 	_nav(_settings_btn, t[1], null, top_right, _campaign)
 	if _exit_btn:

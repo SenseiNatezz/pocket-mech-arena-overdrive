@@ -509,6 +509,30 @@ var start_at_boss := false
 var _pending_boss_start := false
 ## &"campaign" or &"endless".
 var mode := &"campaign"
+
+## GAUNTLET (one-life run): every arena back to back on ONE life. The build (level, upgrades, CHAOS
+## blessings, parts found, salvage + limb damage) carries from arena to arena along with the HP and repair
+## kits you finish on (+GAUNTLET_REPAIR). There is no RETRY, RETRY BOSS or RESTART ARENA: dying ends the run
+## (scrap and mastery bank as always, the HUD shows the run summary) and RESTART starts a new run from
+## arena 1. Every arena cleared pays a growing RUN STREAK bonus, finishing them all pays GAUNTLET_WIN. The
+## mode itself stays &"campaign" (a gauntlet is the campaign's levels, sectors, doors and bosses).
+const GAUNTLET_REPAIR := 0.5
+const GAUNTLET_STREAK := 250.0
+const GAUNTLET_WIN := 2500.0
+var gauntlet := false
+## This run: arenas cleared, and the kills / time / scrap banked in the arenas before the current one.
+var gauntlet_cleared := 0
+var gauntlet_kills := 0
+var gauntlet_time := 0.0
+var gauntlet_scrap := 0
+## Saved: most arenas cleared in one run, and full runs finished. (`_at_start`: the record this run began
+## with, to spot a new one.)
+var gauntlet_best := 0
+var gauntlet_wins := 0
+var gauntlet_best_at_start := 0
+var _starting_gauntlet := false
+var _gauntlet_hp := -1.0
+var _gauntlet_repairs := -1
 ## Weapons unlocked since the HUD last announced them (it shows + clears this list).
 var new_unlocks: Array[String] = []
 var _endless_scene := ""
@@ -1046,6 +1070,8 @@ func bank_scrap() -> int:
 	for id in run_found_parts:
 		Parts.grant(id)
 	run_found_parts.clear()
+	if gauntlet:
+		gauntlet_scrap += last_banked
 	if last_banked > 0 or _mastery_dirty or found:
 		scrap += last_banked
 		if last_banked > 0:
@@ -1434,6 +1460,13 @@ func start_arena(index: int, carry_upgrades := false, sector := 1) -> void:
 	boss_checkpoint = {}
 	mode = &"campaign"
 	if not carry_upgrades:
+		gauntlet = _starting_gauntlet
+		_starting_gauntlet = false
+	elif gauntlet:
+		# (the run's totals keep counting: _reset_run below starts this arena's own count at zero)
+		gauntlet_kills += kills
+		gauntlet_time += run_time
+	if not carry_upgrades:
 		Upgrades.reset()
 		Upgrades.grant_head_start()
 		shop_locked.clear()
@@ -1448,6 +1481,12 @@ func start_arena(index: int, carry_upgrades := false, sector := 1) -> void:
 	_chaos_checkpoint = chaos_blessings.duplicate()
 	chaos_lifted = false
 	_reset_run()
+	if gauntlet and not carry_upgrades:
+		gauntlet_cleared = 0
+		gauntlet_kills = 0
+		gauntlet_time = 0.0
+		gauntlet_scrap = 0
+		gauntlet_best_at_start = gauntlet_best
 	scrap_enabled = true
 	var home: String = ARENAS[arena_index]["scene"]
 	if not carry_upgrades or sector_scenes.size() != CAMPAIGN_SECTORS or sector_scenes[-1] != home:
@@ -1464,6 +1503,11 @@ func start_arena(index: int, carry_upgrades := false, sector := 1) -> void:
 			sector_curses[campaign_sector - 1] = StringName(a.trim_prefix("--curse="))
 	carry_hp = -1.0
 	carry_repairs = -1
+	if gauntlet and carry_upgrades and _gauntlet_hp >= 0.0:
+		carry_hp = _gauntlet_hp
+		carry_repairs = _gauntlet_repairs
+	_gauntlet_hp = -1.0
+	_gauntlet_repairs = -1
 	_change(sector_scenes[campaign_sector - 1])
 
 
@@ -1607,7 +1651,7 @@ func save_boss_checkpoint() -> void:
 
 
 func can_retry_boss() -> bool:
-	return not is_endless() and boss_checkpoint.get("arena", -1) == arena_index
+	return not is_endless() and not gauntlet and boss_checkpoint.get("arena", -1) == arena_index
 
 
 ## Game over during a boss fight: reload the arena straight at the boss, with the level, upgrades,
@@ -1636,6 +1680,7 @@ func retry_boss() -> void:
 ## Endless mode: countless waves on a random open map, a boss every ENDLESS_BOSS_EVERY waves.
 func start_endless(scene := "") -> void:
 	mode = &"endless"
+	gauntlet = false
 	_endless_scene = scene if scene != "" else ENDLESS_MAPS.pick_random()
 	endless_best_at_start = endless_best
 	roll_endless_bosses()
@@ -1734,6 +1779,10 @@ func restart_arena() -> void:
 	if is_endless():
 		start_endless(_endless_scene)
 		return
+	# GAUNTLET: no do-overs - RESTART is a new run from arena 1.
+	if gauntlet:
+		start_gauntlet()
+		return
 	# Retry with the level + upgrades (and CHAOS blessings) you had when this arena started.
 	Upgrades.restore_checkpoint()
 	chaos_blessings = _chaos_checkpoint.duplicate()
@@ -1745,12 +1794,34 @@ func has_next_arena() -> bool:
 
 
 func next_arena() -> void:
+	if gauntlet and has_next_arena():
+		# The mech goes into the next arena as it came out of this one, patched up by GAUNTLET_REPAIR.
+		var m := get_tree().get_first_node_in_group("player") as Mech
+		if m and m.max_hp > 0.0:
+			_gauntlet_hp = clampf(m.hp / m.max_hp + GAUNTLET_REPAIR, 0.05, 1.0)
+			_gauntlet_repairs = m.repair_charges
 	start_arena(arena_index + 1 if has_next_arena() else 0, has_next_arena())
+
+
+## GAUNTLET: a fresh one-life run from arena 1 (see `gauntlet`).
+func start_gauntlet() -> void:
+	_starting_gauntlet = true
+	start_arena(0)
+
+
+## This run's kills and time so far, current arena included.
+func gauntlet_total_kills() -> int:
+	return gauntlet_kills + kills
+
+
+func gauntlet_total_time() -> float:
+	return gauntlet_time + run_time
 
 
 func to_menu() -> void:
 	bank_scrap()
 	scrap_enabled = false
+	gauntlet = false
 	_change(MAIN_MENU)
 
 
@@ -1764,6 +1835,7 @@ func to_test_range() -> void:
 		to_tutorial()
 		return
 	mode = &"campaign"
+	gauntlet = false
 	_reset_run()
 	scrap_enabled = false
 	_change(TEST_RANGE)
@@ -1772,6 +1844,7 @@ func to_test_range() -> void:
 ## Tutorial (environment/tutorial.gd): a guided first mission. Records no waves or unlocks.
 func to_tutorial() -> void:
 	mode = &"campaign"
+	gauntlet = false
 	Upgrades.reset()
 	_reset_run()
 	scrap_enabled = false
@@ -1791,6 +1864,7 @@ func to_gun_range() -> void:
 	if range_chassis_restore == &"":
 		range_chassis_restore = chassis
 	mode = &"campaign"
+	gauntlet = false
 	Upgrades.reset()
 	_reset_run()
 	scrap_enabled = false
@@ -1806,6 +1880,13 @@ func mark_cleared() -> Array[String]:
 		arena_best_diff[arena_index] = difficulty
 	arena_won.emit(arena_index)
 	_threat_win()
+	if gauntlet:
+		gauntlet_cleared += 1
+		_scrap_bonus(GAUNTLET_STREAK * gauntlet_cleared, &"arena", "RUN STREAK x%d" % gauntlet_cleared)
+		gauntlet_best = maxi(gauntlet_best, gauntlet_cleared)
+		if not has_next_arena():
+			gauntlet_wins += 1
+			_scrap_bonus(GAUNTLET_WIN, &"arena", "GAUNTLET COMPLETE")
 	save()
 	return check_unlocks()
 
@@ -2040,6 +2121,8 @@ func save() -> void:
 		names.append(String(id))
 	cfg.set_value("progress", "unlocked", names)
 	cfg.set_value("progress", "endless_best", endless_best)
+	cfg.set_value("progress", "gauntlet_best", gauntlet_best)
+	cfg.set_value("progress", "gauntlet_wins", gauntlet_wins)
 	cfg.set_value("progress", "waves_beaten", waves_beaten)
 	cfg.set_value("progress", "tutorial_done", tutorial_done)
 	cfg.set_value("progress", "endless_first_boss", _last_first_boss)
@@ -2191,6 +2274,8 @@ func _load() -> void:
 	for k in DEFAULT_LOOK:
 		look[k] = int(saved.get(k, DEFAULT_LOOK[k]))
 	endless_best = int(cfg.get_value("progress", "endless_best", 0))
+	gauntlet_best = int(cfg.get_value("progress", "gauntlet_best", 0))
+	gauntlet_wins = int(cfg.get_value("progress", "gauntlet_wins", 0))
 	_last_first_boss = str(cfg.get_value("progress", "endless_first_boss", ""))
 	radio_voice = bool(cfg.get_value("settings", "radio_voice", true))
 	scrap = int(cfg.get_value("hangar", "scrap", 0))

@@ -311,9 +311,23 @@ func is_open() -> bool:
 	return visible
 
 
+## BREATHING ROOM: after the menu closes, the next level-up waits LEVELUP_GAP seconds of fighting (levels
+## earned meanwhile bank up and come in one menu - "N more after this"). Free picks and a cleared field
+## (no robots left - a sector / wave just ended) open it straight away.
+const LEVELUP_GAP := 5.0
+var _gap := 0.0
+var _waiting := false
+
+
 func open() -> void:
 	if Upgrades.pending <= 0:
 		return
+	if visible:
+		return
+	if _gap > 0.0 and Upgrades.bonus_picks <= 0 and not get_tree().get_nodes_in_group("enemies").is_empty():
+		_waiting = true
+		return
+	_waiting = false
 	var mech := get_tree().get_first_node_in_group("player") as Mech
 	if mech == null or mech.dead:
 		return
@@ -448,6 +462,10 @@ func _reserved_rects(vp: Vector2) -> Array:
 
 func _process(delta: float) -> void:
 	if not visible:
+		if not get_tree().paused:
+			_gap = maxf(_gap - delta, 0.0)
+			if _waiting and (_gap <= 0.0 or get_tree().get_nodes_in_group("enemies").is_empty()):
+				open()
 		return
 	if _arm_t > 0.0:
 		_arm_t -= delta
@@ -485,6 +503,7 @@ func pick(id: StringName) -> void:
 
 func close() -> void:
 	_banish_mode = false
+	_gap = LEVELUP_GAP
 	visible = false
 	Upgrades.choosing = false
 	get_tree().paused = false

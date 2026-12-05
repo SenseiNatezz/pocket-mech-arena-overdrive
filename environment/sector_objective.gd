@@ -306,6 +306,9 @@ class DataCache:
 	extends Node2D
 	signal collected
 	const RANGE := 52.0
+	const ART := preload("res://assets/hq/objectives/data_cache.png")
+	## How wide the pod is drawn (world px).
+	const ART_SIZE := 72.0
 	var color := Color(1.0, 0.8, 0.35)
 	var _t := 0.0
 	var _taken := false
@@ -334,13 +337,11 @@ class DataCache:
 		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
 		draw_texture_rect(GroundFx.GLOW, Rect2(-34, -14, 68, 34), false, Color(0, 0, 0, 0.4))
 		draw_texture_rect(GroundFx.GLOW, Rect2(-48, -60 + bob, 96, 96), false, Color(color, 0.3 + 0.25 * pulse))
-		var c := Vector2(0, -18 + bob)
-		var d := PackedVector2Array([c + Vector2(0, -18), c + Vector2(14, 0), c + Vector2(0, 18), c + Vector2(-14, 0)])
-		draw_colored_polygon(d, Color(0.12, 0.1, 0.06))
-		var rim := d.duplicate()
-		rim.append(d[0])
-		draw_polyline(rim, color, 2.5, true)
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -9), c + Vector2(7, 0), c + Vector2(0, 9), c + Vector2(-7, 0)]),
-			Color(color.lightened(0.4), 0.7 + 0.3 * pulse))
-		draw_line(c + Vector2(0, -18), c + Vector2(0, -34), Color(0.6, 0.6, 0.65), 2.0)
-		draw_circle(c + Vector2(0, -36), 3.0, Color(1.0, 0.3, 0.25) if fmod(_t, 1.0) < 0.5 else Color(0.4, 0.15, 0.1))
+		# The painted data pod (assets/hq/objectives/data_cache.png), hovering and slowly turning, its crystal pulsing.
+		var c := Vector2(0, -14 + bob)
+		var half := ART_SIZE * 0.5
+		draw_set_transform(c, sin(_t * 0.8) * 0.12, Vector2.ONE)
+		draw_texture_rect(ART, Rect2(-half, -half, ART_SIZE, ART_SIZE), false)
+		draw_texture_rect(GroundFx.GLOW, Rect2(-half * 0.55, -half * 0.55, half * 1.1, half * 1.1), false,
+			Color(color.lightened(0.5), 0.15 + 0.3 * pulse))
+		draw_set_transform(Vector2.ZERO)

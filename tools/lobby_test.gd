@@ -8,17 +8,17 @@ extends Node
 ##       every lobby button opens its page (cards, tiles, settings, upgrade strip, Back), then LAUNCH on a fresh
 ##       save goes tutorial offer -> Skip -> difficulty -> loadout -> START into Arena 1 -> "LOBBY FLOW TEST OK"
 ##   godot --path . --resolution 1920x1080 -- --temp-save --attach=res://tools/lobby_test.gd [--lobby-progress]
-##       [--lobby-focus=campaign|endless|upgrade|launch|tile0..3|settings_btn] --shot=out.png --shot-time=3.6
+##       [--lobby-focus=campaign|endless|gauntlet|upgrade|launch|tile0..3|settings_btn] --shot=out.png --shot-time=3.6
 ##       preview captures: --lobby-progress fakes 3 cleared arenas and a best Endless wave of 23 (in memory only,
 ##       nothing is saved); --lobby-focus highlights one widget.
 
 const STEPS := ["ui_up", "ui_up", "ui_up", "ui_up", "ui_up", "ui_left", "ui_left", "ui_down", "ui_right", "ui_right",
 	"ui_down", "ui_down", "ui_right", "ui_up", "ui_left", "ui_up", "ui_up", "ui_right", "ui_left", "ui_down"]
 ## Where focus should be after each step (starting on LAUNCH).
-const LANDSCAPE := ["upgrade", "endless", "campaign", "settings_btn", "settings_btn", "tile1", "tile0", "tile2", "tile3",
-	"endless", "upgrade", "launch", "launch", "upgrade", "tile3", "tile1", "tile1", "campaign", "tile1", "tile3"]
-const PORTRAIT := ["upgrade", "campaign", "tile0", "settings_btn", "settings_btn", "settings_btn", "settings_btn", "tile3",
-	"tile3", "tile3", "endless", "upgrade", "upgrade", "campaign", "campaign", "tile0", "settings_btn", "exit_btn",
+const LANDSCAPE := ["upgrade", "gauntlet", "endless", "campaign", "settings_btn", "tile1", "tile0", "tile2", "tile3",
+	"endless", "gauntlet", "upgrade", "upgrade", "gauntlet", "tile3", "tile1", "tile1", "campaign", "tile1", "tile3"]
+const PORTRAIT := ["upgrade", "gauntlet", "campaign", "tile0", "settings_btn", "settings_btn", "settings_btn", "tile3",
+	"tile3", "tile3", "endless", "gauntlet", "gauntlet", "campaign", "campaign", "tile0", "settings_btn", "exit_btn",
 	"settings_btn", "tile3"]
 
 
@@ -56,7 +56,8 @@ func _flow_test(menu: Node) -> void:
 	await get_tree().create_timer(2.5).timeout
 	var fails: Array[String] = []
 	# Each lobby button -> its page, then Back (ui_cancel) to the lobby.
-	for c: Array in [["campaign", 1], ["endless", 4 if Game.tutorial_done else 5], ["tile0", 3], ["tile1", 7],
+	for c: Array in [["campaign", 1], ["endless", 4 if Game.tutorial_done else 5],
+			["gauntlet", 4 if Game.tutorial_done else 5], ["tile0", 3], ["tile1", 7],
 			["settings_btn", 2], ["upgrade", 7]]:
 		_widget(menu, c[0]).emit_signal("pressed")
 		await get_tree().process_frame
@@ -104,7 +105,7 @@ func _flow_test(menu: Node) -> void:
 func _nav_test(menu: Node) -> void:
 	await get_tree().create_timer(2.5).timeout
 	var names := {}
-	for k in ["settings_btn", "exit_btn", "campaign", "endless", "upgrade", "launch"]:
+	for k in ["settings_btn", "exit_btn", "campaign", "endless", "gauntlet", "upgrade", "launch"]:
 		var w: Variant = menu.get("_" + k)
 		if w:
 			names[w] = k

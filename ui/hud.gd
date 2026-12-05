@@ -149,6 +149,9 @@ func _ready() -> void:
 	_retry_boss_btn = _over_panel.find_child("Btn2", true, false) as Button
 	_retry_boss_btn.get_parent().move_child(_retry_boss_btn, (_over_panel.find_child("Btn0", true, false) as Button).get_index())
 	_win_panel = _panel("ARENA CLEARED", [["NEXT ARENA", _next], ["PLAY AGAIN", _restart], ["MAIN MENU", _to_menu]])
+	# GAUNTLET (one-life run, Game.gauntlet): RESTART means a whole new run.
+	if Game.gauntlet:
+		(_pause_panel.find_child("Btn1", true, false) as Button).text = "RESTART RUN"
 	_next_btn = _win_panel.find_child("Btn0", true, false) as Button
 	_win_stats = _stats_label(_win_panel)
 	_over_stats = _stats_label(_over_panel)
@@ -226,6 +229,10 @@ func _make_radio_box() -> PanelContainer:
 
 
 func _on_radio_line(text: String, duration: float) -> void:
+	# Radio is an autoload: a line can start while this HUD is leaving the tree (scene change), when it has
+	# no viewport any more.
+	if not is_inside_tree() or not is_instance_valid(_radio_box):
+		return
 	var vp := get_viewport().get_visible_rect().size
 	_radio_text.text = text
 	_radio_box.reset_size()
@@ -268,8 +275,12 @@ func _hook_scene() -> void:
 		arena.banner.connect(show_banner)
 		arena.boss_started.connect(func(b: Node) -> void: boss = b)
 		arena.arena_cleared.connect(_show_victory)
+		# GAUNTLET: the intro says how far into the run this is.
+		var sub: String = arena.intro_subtitle if arena.get("intro_subtitle") != null else ""
+		if Game.gauntlet:
+			sub = "GAUNTLET  ·  ARENA %d / %d  ·  ONE LIFE" % [Game.arena_index + 1, Game.ARENAS.size()]
 		if arena.get("intro_texture") and not Game.start_at_boss and not OS.get_cmdline_user_args().has("--no-intro"):
-			_show_intro_card(arena.intro_texture, arena.arena_name.to_upper(), arena.intro_subtitle)
+			_show_intro_card(arena.intro_texture, arena.arena_name.to_upper(), sub)
 		else:
 			show_banner(arena.arena_name.to_upper(), Color(0.5, 0.9, 1.0))
 
@@ -382,10 +393,27 @@ func _refresh_help() -> void:
 		+ "Gamepad: sticks move/aim, RT fire, LT scatter, LB boost,\nB repair, R3 overdrive, A use, X beam"
 
 
+## ONE AT A TIME: a banner that arrives while another is still fresh (under BANNER_MIN_TIME) waits its turn
+## (up to BANNER_QUEUE_MAX waiting - the oldest goes first when it's full -, repeats dropped, and one that waited
+## past BANNER_STALE is old news and skipped) instead of wiping it - _pump_popups shows the next.
+const BANNER_MIN_TIME := 1.1
+const BANNER_QUEUE_MAX := 3
+const BANNER_STALE := 4.0
+var _banner_wait: Array = []
+var _banner_at := -99.0
+
+
 func show_banner(text: String, color := Color.WHITE) -> void:
 	# The boss name card is already showing this name.
 	if is_instance_valid(_card) and text == _card_name:
 		return
+	if _t - _banner_at < BANNER_MIN_TIME:
+		if text != _banner.text and not _banner_wait.any(func(b: Array) -> bool: return b[0] == text):
+			if _banner_wait.size() >= BANNER_QUEUE_MAX:
+				_banner_wait.pop_front()  # (the newest news wins)
+			_banner_wait.append([text, color, _t])
+		return
+	_banner_at = _t
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
 	# The red print shadow, or a dark one under text that is red already.
@@ -587,6 +615,9 @@ func _make_unlock_toast() -> PanelContainer:
 
 
 func _on_weapon_unlocked(names: Array[String]) -> void:
+	if _toast_busy(_unlock_toast):
+		_toast_wait.append([_unlock_toast, _on_weapon_unlocked.bind(names)])
+		return
 	var icon := ""
 	for w in Game.WEAPONS:
 		if w["name"] == names[-1]:
@@ -603,7 +634,7 @@ func _on_weapon_unlocked(names: Array[String]) -> void:
 	_toast_tw.set_parallel()
 	_toast_tw.tween_property(_unlock_toast, "modulate:a", 1.0, 0.2)
 	_toast_tw.tween_property(_unlock_toast, "position:x", x, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_toast_tw.chain().tween_property(_unlock_toast, "modulate:a", 0.0, 0.6).set_delay(4.0)
+	_toast_tw.chain().tween_property(_unlock_toast, "modulate:a", 0.0, 0.5).set_delay(3.2)
 
 
 ## Top of the right-hand toast column: under the run info and the scrap ticker in landscape, under the
@@ -677,6 +708,9 @@ func _make_mastery_toast() -> PanelContainer:
 
 
 func _on_mastery_up(id: StringName, level: int) -> void:
+	if _toast_busy(_mastery_toast):
+		_toast_wait.append([_mastery_toast, _on_mastery_up.bind(id, level)])
+		return
 	var info := Game.weapon_info(id)
 	var t := _mastery_toast
 	(t.find_child("Icon", true, false) as TextureRect).texture = load("res://assets/hq/weapons/%s.png" % info["icon"])
@@ -700,7 +734,38 @@ func _on_mastery_up(id: StringName, level: int) -> void:
 	_mastery_tw.set_parallel()
 	_mastery_tw.tween_property(t, "modulate:a", 1.0, 0.2)
 	_mastery_tw.tween_property(t, "position:x", x, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_mastery_tw.chain().tween_property(t, "modulate:a", 0.0, 0.6).set_delay(3.2)
+	_mastery_tw.chain().tween_property(t, "modulate:a", 0.0, 0.5).set_delay(2.6)
+
+
+## TOASTS TAKE TURNS: a toast that arrives while TOAST_MAX others are on screen waits in _toast_wait and slides
+## in once there's room (_pump_popups), so a big fight never stacks a wall of cards over the action.
+## [toast, show-callable] pairs; a toast waits only for OTHER kinds (a newer one of its own kind replaces it).
+var _toast_wait: Array = []
+
+
+## At most TOAST_MAX on screen at once (a toast of the same kind doesn't count: a newer one replaces it).
+const TOAST_MAX := 2
+
+
+func _toast_busy(skip: Control) -> bool:
+	var n := 0
+	for t: Control in [_unlock_toast, _mastery_toast, _contract_toast, _pool_toast, _part_toast]:
+		if t != skip and t.modulate.a > 0.05:
+			n += 1
+	return n >= TOAST_MAX
+
+
+## Shows the next waiting banner / toast when there's room (called every frame from _process).
+func _pump_popups() -> void:
+	if get_tree().paused or _ended:
+		return
+	while not _banner_wait.is_empty() and _t - float(_banner_wait[0][2]) > BANNER_STALE:
+		_banner_wait.pop_front()
+	if not _banner_wait.is_empty() and _t - _banner_at >= BANNER_MIN_TIME:
+		var b: Array = _banner_wait.pop_front()
+		show_banner(b[0], b[1])
+	if not _toast_wait.is_empty() and not _toast_busy(_toast_wait[0][0]):
+		(_toast_wait.pop_front()[1] as Callable).call()
 
 
 ## Where the next toast in the right-hand column goes: under whichever toasts are showing. (A toast counts
@@ -767,6 +832,9 @@ func _make_pool_toast() -> PanelContainer:
 
 
 func _on_pool_checkpoint(i: int) -> void:
+	if _toast_busy(_pool_toast):
+		_toast_wait.append([_pool_toast, _on_pool_checkpoint.bind(i)])
+		return
 	var cp: Dictionary = Game.POOL_CHECKPOINTS[i]
 	var t := _pool_toast
 	(t.find_child("Head", true, false) as Label).text = "ARMORY MASTERY POOL  %d%%" % roundi(float(cp["at"]) * 100.0)
@@ -780,7 +848,7 @@ func _on_pool_checkpoint(i: int) -> void:
 	_pool_tw.set_parallel()
 	_pool_tw.tween_property(t, "modulate:a", 1.0, 0.2)
 	_pool_tw.tween_property(t, "position:x", x, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_pool_tw.chain().tween_property(t, "modulate:a", 0.0, 0.6).set_delay(3.8)
+	_pool_tw.chain().tween_property(t, "modulate:a", 0.0, 0.5).set_delay(3.0)
 
 
 ## CONTRACT COMPLETE toast (Contracts.contract_done during a run): the contract, its reward (claimed in the
@@ -843,6 +911,9 @@ func _show_contract_toast() -> void:
 	if _contract_queue.is_empty() or _ended:
 		_contract_queue.clear()
 		return
+	if _toast_busy(_contract_toast):
+		_toast_wait.append([_contract_toast, _show_contract_toast])
+		return
 	var id: StringName = _contract_queue[0]
 	var c := Contracts.info(id)
 	var t := _contract_toast
@@ -861,7 +932,9 @@ func _show_contract_toast() -> void:
 	_contract_tw.chain().tween_callback(func() -> void:
 		if not _contract_queue.is_empty():
 			_contract_queue.pop_front()
-		_show_contract_toast())
+		# (the next contract takes its turn in line behind any other toast that's waiting)
+		if not _contract_queue.is_empty():
+			_toast_wait.append([null, _show_contract_toast]))
 
 
 ## Results screens list the run's contracts (and the Mastery Pool) themselves: drop those toasts and
@@ -920,6 +993,9 @@ func _make_part_toast() -> PanelContainer:
 func _on_part_found(id: StringName) -> void:
 	if _ended:
 		return
+	if _toast_busy(_part_toast):
+		_toast_wait.append([_part_toast, _on_part_found.bind(id)])
+		return
 	var info := Parts.info(id)
 	var t := _part_toast
 	(t.find_child("Head", true, false) as Label).text = "RARE PART FOUND!" if info.get("found", false) else "PART FOUND"
@@ -934,7 +1010,7 @@ func _on_part_found(id: StringName) -> void:
 	_part_tw.set_parallel()
 	_part_tw.tween_property(t, "modulate:a", 1.0, 0.2)
 	_part_tw.tween_property(t, "position:x", x, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_part_tw.chain().tween_property(t, "modulate:a", 0.0, 0.6).set_delay(4.2)
+	_part_tw.chain().tween_property(t, "modulate:a", 0.0, 0.5).set_delay(3.2)
 
 
 ## The weapon evolved (picked in the level-up menu): a banner once the menu has closed.
@@ -1228,6 +1304,7 @@ func _show_game_over() -> void:
 		await level_menu.closed
 	_ended = true
 	_pause_panel.hide()
+	(_over_panel.find_child("VBox", true, false).get_child(0) as Label).text = "RUN OVER" if Game.gauntlet else "MECH DESTROYED"
 	if Game.is_endless():
 		var best := Game.endless_best
 		_over_stats.text = "Survived %d wave%s   (Best %d%s)\nLevel %d    Time %s    Kills %d%s%s" % [
@@ -1238,11 +1315,15 @@ func _show_game_over() -> void:
 		_over_stats.text = "Level %d    Time %s    Kills %d%s" % [Upgrades.level, _fmt_time(Game.run_time), Game.kills,
 			_threat_text()]
 	_show_scrap_results(_over_scrap)
+	if Game.gauntlet:
+		_over_stats.text = _gauntlet_summary(false, _unlock_text())
 	_show_goals(_over_goals)
 	_hide_contract_toast()
 	_retry_boss_btn.visible = Game.can_retry_boss()
 	var retry := _over_panel.find_child("Btn0", true, false) as Button
-	if not Game.is_endless():
+	if Game.gauntlet:
+		retry.text = "NEW RUN"
+	elif not Game.is_endless():
 		retry.text = "RETRY LEVEL" if _retry_boss_btn.visible else "RETRY"
 	_over_panel.show()
 	(_retry_boss_btn if _retry_boss_btn.visible else retry).grab_focus()
@@ -1255,16 +1336,49 @@ func _show_victory() -> void:
 	if Upgrades.choosing:
 		await level_menu.closed
 	_ended = true
+	var unlocks := _unlock_text()
 	_win_stats.text = "Level %d    Time %s    Kills %d%s%s" % [Upgrades.level, _fmt_time(Game.run_time), Game.kills,
-		_threat_text(), _unlock_text()]
+		_threat_text(), unlocks]
 	_show_scrap_results(_win_scrap)
 	_show_goals(_win_goals)
 	_hide_contract_toast()
 	_next_btn.visible = Game.has_next_arena()
+	var again := _win_panel.find_child("Btn1", true, false) as Button
+	var head := _win_panel.find_child("VBox", true, false).get_child(0) as Label
+	head.text = "ARENA CLEARED"
+	again.text = "PLAY AGAIN"
+	again.visible = true
+	if Game.gauntlet:
+		# Mid-run: on to the next arena (or leave); after the last one: the run summary and a new run.
+		var done := not Game.has_next_arena()
+		head.text = "GAUNTLET COMPLETE" if done else "ARENA CLEARED"
+		again.text = "NEW RUN"
+		again.visible = done
+		_win_stats.text = _gauntlet_summary(true, unlocks) + ("" if done else
+			"\nYour mech goes on as it is: +%d%% HP patch-up, kits and build carry over." % roundi(Game.GAUNTLET_REPAIR * 100.0))
 	_win_panel.show()
 	(_win_panel.find_child("Btn0" if _next_btn.visible else "Btn1", true, false) as Button).grab_focus()
 	Sfx.play(&"levelup", -2.0, 0.0)
 	get_tree().paused = true
+
+
+## GAUNTLET run summary (results screens): how far the run got and what it earned, all arenas together.
+func _gauntlet_summary(won: bool, unlocks: String) -> String:
+	var n := Game.ARENAS.size()
+	var cleared := Game.gauntlet_cleared
+	var record := cleared > Game.gauntlet_best_at_start
+	var line1 := ""
+	if won and cleared >= n:
+		line1 = "ALL %d ARENAS CLEARED ON ONE LIFE!" % n
+	elif won:
+		line1 = "RUN: %d / %d ARENAS CLEARED" % [cleared, n]
+	else:
+		line1 = "FELL IN ARENA %d: %s  (%d / %d cleared)" % [Game.arena_index + 1,
+			String(Game.ARENAS[Game.arena_index]["name"]).to_upper(), cleared, n]
+	var best := "NEW BEST RUN!" if record else "Best run: %d / %d" % [maxi(Game.gauntlet_best, cleared), n]
+	return "%s\nLevel %d    Time %s    Kills %d    Run scrap +%s\n%s%s%s" % [line1, Upgrades.level,
+		_fmt_time(Game.gauntlet_total_time()), Game.gauntlet_total_kills(), Game.fmt_int(Game.gauntlet_scrap), best,
+		_threat_text(), unlocks]
 
 
 func _fmt_time(t: float) -> String:
@@ -1283,6 +1397,7 @@ func _process(delta: float) -> void:
 	_update_scrap(delta)
 	_bars.queue_redraw()
 	_update_blackout(delta)
+	_pump_popups()
 
 
 ## LOW ARMOUR: under 30% HP a soft heartbeat thumps (faster the lower it gets) with a little rumble,
@@ -1972,44 +2087,108 @@ func _draw_salvage_feed(c: Control, font: Font) -> void:
 		y += 17.0
 
 
-## The limb doll beside the status panel: head, arms, legs and backpack coloured by how whole they are
-## (green -> amber -> red, a broken one blinks with an X), with a pip per bolted-on piece.
-func _draw_limbs(c: Control, _font: Font) -> void:
+## The limb doll beside the status panel (MechWarrior / Armored Core style damage readout): the flown mech's
+## own front silhouette, rendered from its 3D model (assets/hud/limbs/<sheet>.png: art_src/hud/limb_mask.py +
+## make_atlas.py), split into head / arms / legs / backpack / torso. Each region is a dark tinted fill with a
+## thin glowing outline coloured by how whole it is (cyan -> amber -> red; a broken one blinks red), the torso
+## shows HP, a hit flashes the region white, and a scan line sweeps down it. Beside it, a 5-segment bar per
+## limb (HEAD / ARMS / LEGS / PACK) and a chevron per bolted-on salvage piece.
+const LIMB_ORDER: Array[StringName] = [&"head", &"arms", &"legs", &"torso", &"backpack"]
+const LIMB_ROWS := [[&"head", "HEAD"], [&"arms", "ARMS"], [&"legs", "LEGS"], [&"backpack", "PACK"]]
+var _limb_tex: Texture2D
+var _limb_sheet := &""
+var _limb_prev := {}
+var _limb_flash := {}
+
+
+func _limb_color(f: float) -> Color:
+	var whole := Color(0.4, 0.9, 1.0)
+	var worn := Color(1.0, 0.74, 0.22)
+	var bad := Color(1.0, 0.28, 0.22)
+	if f >= Salvage.DAMAGED:
+		return worn.lerp(whole, clampf((f - Salvage.DAMAGED) / (1.0 - Salvage.DAMAGED), 0.0, 1.0))
+	return bad.lerp(worn, clampf(f / Salvage.DAMAGED, 0.0, 1.0))
+
+
+func _draw_limbs(c: Control, font: Font) -> void:
 	if mech.dead:
 		return
 	var touch := Controls.device == Controls.Device.TOUCH
 	var h := 78.0 if touch else 86.0
 	var o := Vector2(12 + 360 + 8, 10)
-	var size := Vector2(58, h)
-	c.draw_rect(Rect2(o, size), Color(0.02, 0.05, 0.11, 0.74))
-	c.draw_rect(Rect2(o, size), Color(0.35, 0.75, 1.0, 0.45), false, 1.5)
-	var m := o + Vector2(size.x / 2.0, h / 2.0 + 2.0)
-	var shapes := {
-		# (the backpack shows as the two thruster pods over the shoulders)
-		&"backpack": [Rect2(m + Vector2(-22, -31), Vector2(8, 9)), Rect2(m + Vector2(14, -31), Vector2(8, 9))],
-		&"head": [Rect2(m + Vector2(-6, -34), Vector2(12, 11))],
-		&"arms": [Rect2(m + Vector2(-21, -20), Vector2(7, 24)), Rect2(m + Vector2(14, -20), Vector2(7, 24))],
-		&"legs": [Rect2(m + Vector2(-11, 8), Vector2(9, 24)), Rect2(m + Vector2(2, 8), Vector2(9, 24))],
-	}
-	for s: StringName in [&"backpack", &"head", &"arms", &"legs"]:
-		var f := float(Salvage.integrity[s])
-		var col := Color(1.0, 0.75, 0.25).lerp(Color(0.35, 1.0, 0.5), clampf((f - Salvage.DAMAGED) / (1.0 - Salvage.DAMAGED), 0.0, 1.0)) \
-			if f >= Salvage.DAMAGED else Color(1.0, 0.3, 0.25).lerp(Color(1.0, 0.75, 0.25), f / Salvage.DAMAGED)
+	var size := Vector2(138, h)
+	var k := 10.0
+	var panel := PackedVector2Array([o, o + Vector2(size.x - k, 0), o + Vector2(size.x, k), o + size,
+		o + Vector2(k, size.y), o + Vector2(0, size.y - k)])
+	c.draw_colored_polygon(panel, Color(0.02, 0.05, 0.11, 0.74))
+	var edge := panel.duplicate(); edge.append(panel[0])
+	c.draw_polyline(edge, Color(0.35, 0.75, 1.0, 0.45), 1.5, true)
+	var dt := get_process_delta_time()
+	# Limb states (torso = HP), with a white flash whenever one drops.
+	var state := {&"torso": clampf(mech.hp / mech.max_hp, 0.0, 1.0)}
+	for s: StringName in [&"head", &"arms", &"legs", &"backpack"]:
+		state[s] = clampf(float(Salvage.integrity[s]), 0.0, 1.0)
+	for s: StringName in LIMB_ORDER:
+		if s != &"torso" and state[s] < float(_limb_prev.get(s, state[s])) - 0.001:
+			_limb_flash[s] = 1.0
+		_limb_prev[s] = state[s]
+		_limb_flash[s] = maxf(float(_limb_flash.get(s, 0.0)) - dt * 4.0, 0.0)
+	# The doll: the flown mech's own silhouette.
+	var sheet: StringName = Game.chassis_info().get("sheet", &"nimbus")
+	if sheet != _limb_sheet:
+		_limb_sheet = sheet
+		var path := "res://assets/hud/limbs/%s.png" % sheet
+		_limb_tex = load(path) if ResourceLoader.exists(path) else load("res://assets/hud/limbs/nimbus.png")
+	var area := Rect2(o + Vector2(6, 5), Vector2(52, h - 10))
+	if _limb_tex:
+		var tw := _limb_tex.get_width() / 10.0
+		var tile := Vector2(tw - 4.0, _limb_tex.get_height())
+		var sc := minf(area.size.x / tile.x, area.size.y / tile.y)
+		var dsz := tile * sc
+		var dst := Rect2(area.position + (area.size - dsz) / 2.0, dsz)
+		for i in LIMB_ORDER.size():
+			var s: StringName = LIMB_ORDER[i]
+			var f: float = state[s]
+			var col := _limb_color(f)
+			var a := 1.0
+			if s != &"torso" and f <= 0.0:
+				col = Color(1.0, 0.2, 0.15)
+				a = 0.35 + 0.65 * absf(sin(_t * 6.0))
+			var fl: float = _limb_flash[s]
+			var fill := Color(col.darkened(0.35), (0.30 + 0.25 * fl) * a).lerp(Color(1, 1, 1, 0.55 * a), fl * 0.6)
+			var line := Color(col.lightened(0.25), 0.95 * a).lerp(Color.WHITE, fl)
+			c.draw_texture_rect_region(_limb_tex, dst, Rect2(i * tw + 2.0, 0, tile.x, tile.y), fill)
+			c.draw_texture_rect_region(_limb_tex, dst, Rect2((i + 5) * tw + 2.0, 0, tile.x, tile.y), line)
+		# Scan line sweeping down the doll.
+		var sy := dst.position.y + fmod(_t * 0.6, 1.0) * dst.size.y
+		c.draw_line(Vector2(dst.position.x - 2, sy), Vector2(dst.end.x + 2, sy), Color(0.5, 0.9, 1.0, 0.22), 1.0)
+	# Divider + readout rows.
+	var rx := o.x + 64.0
+	c.draw_line(Vector2(rx - 4, o.y + 8), Vector2(rx - 4, o.y + h - 8), Color(0.35, 0.75, 1.0, 0.25), 1.0)
+	var row_h := (h - 22.0) / 4.0
+	for r in LIMB_ROWS.size():
+		var s: StringName = LIMB_ROWS[r][0]
+		var f: float = state[s]
+		var col := _limb_color(f)
 		var broken := f <= 0.0
-		if broken:
-			col = Color(1.0, 0.2, 0.15, 0.45 + 0.45 * absf(sin(_t * 6.0)))
-		for r: Rect2 in shapes[s]:
-			c.draw_rect(r, Color(col, 0.85))
-			c.draw_rect(r, Color(0, 0, 0, 0.6), false, 1.0)
-			if broken:
-				c.draw_line(r.position, r.end, Color.WHITE, 1.5)
-				c.draw_line(Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), Color.WHITE, 1.5)
-	# Torso (not a limb: it is the HP bar).
-	c.draw_rect(Rect2(m + Vector2(-12, -21), Vector2(24, 28)), Color(0.55, 0.7, 0.85, 0.9))
-	c.draw_rect(Rect2(m + Vector2(-12, -21), Vector2(24, 28)), Color(0, 0, 0, 0.6), false, 1.0)
-	# Bolted-on pips: one per piece, in the slot colour, along the bottom of the box.
-	var x := o.x + 5.0
+		var y := o.y + 9.0 + r * row_h
+		_text(font, Vector2(rx, y + 9.0), LIMB_ROWS[r][1], 10, Color(0.75, 0.88, 1.0, 0.9) if not broken
+			else Color(1.0, 0.3, 0.25, 0.5 + 0.5 * absf(sin(_t * 6.0))))
+		var segs := 5
+		var lit := ceili(f * segs - 0.001)
+		for i in segs:
+			var bx := rx + 30.0 + i * 8.0
+			var poly := PackedVector2Array([Vector2(bx + 2, y + 2), Vector2(bx + 7, y + 2), Vector2(bx + 5, y + 9), Vector2(bx, y + 9)])
+			if i < lit:
+				c.draw_colored_polygon(poly, Color(col, 0.95).lerp(Color.WHITE, float(_limb_flash[s]) * 0.7))
+			else:
+				var ring := poly.duplicate(); ring.append(poly[0])
+				c.draw_polyline(ring, Color(col, 0.35) if not broken else Color(1.0, 0.25, 0.2, 0.5), 1.0, true)
+	# Bolted-on salvage: a chevron per piece in the slot colour along the bottom.
+	var x := rx
 	for s in Salvage.SLOTS:
 		for i in Salvage.count(s):
-			c.draw_rect(Rect2(x, o.y + h - 7.0, 4.0, 4.0), Salvage.SLOT_COLORS[s])
-			x += 5.0
+			var y := o.y + h - 6.0
+			c.draw_polyline(PackedVector2Array([Vector2(x, y), Vector2(x + 2.5, y - 3.0), Vector2(x + 5.0, y)]),
+				Salvage.SLOT_COLORS[s], 1.5, true)
+			x += 6.0

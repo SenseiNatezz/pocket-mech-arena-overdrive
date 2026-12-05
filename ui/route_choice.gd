@@ -173,8 +173,22 @@ func _door(i: int, r: Dictionary) -> Button:
 	if not goal.is_empty():
 		v.add_child(_tag("BONUS: %s" % goal["name"], String(goal["desc"]), goal["color"]))
 	b.pressed.connect(_choose.bind(i))
-
+	# One highlight at a time: pointing at a door moves the focus there (no door A outline left behind), and
+	# the focused door leans forward a little.
+	b.mouse_entered.connect(func() -> void:
+		if not _done:
+			b.grab_focus())
+	b.focus_entered.connect(_lean.bind(b, true))
+	b.focus_exited.connect(_lean.bind(b, false))
+	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	return b
+
+
+func _lean(b: Button, on: bool) -> void:
+	if _done or not is_instance_valid(b):
+		return
+	var tw := b.create_tween()
+	tw.tween_property(b, "scale", Vector2.ONE * (1.035 if on else 1.0), 0.12).set_trans(Tween.TRANS_QUAD)
 
 
 ## A rule line: its name in its colour, the description under it.
@@ -299,9 +313,40 @@ func _choose(i: int) -> void:
 	_done = true
 	Sfx.play(&"shield", -6.0)
 	var d := _doors[i]
+	# The PICK: a thick gold frame + a SELECTED stamp on the chosen door, the others dim and shrink back -
+	# held long enough to read before the screen fades.
+	var gold := _box_style(GOLD, 5)
+	gold.bg_color = PANEL.lightened(0.06)
+	for st in ["normal", "hover", "focus", "pressed", "disabled"]:
+		d.add_theme_stylebox_override(st, gold)
+	d.pivot_offset = d.size / 2.0
+	var stamp := _label("SELECTED", 22, Color(0.08, 0.06, 0.0))
+	stamp.add_theme_constant_override("outline_size", 0)
+	var tag := PanelContainer.new()
+	var tag_sb := StyleBoxFlat.new()
+	tag_sb.bg_color = GOLD
+	tag_sb.set_corner_radius_all(4)
+	tag_sb.content_margin_left = 14
+	tag_sb.content_margin_right = 14
+	tag_sb.content_margin_top = 2
+	tag_sb.content_margin_bottom = 2
+	tag.add_theme_stylebox_override("panel", tag_sb)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_child(stamp)
+	d.add_child(tag)
+	tag.reset_size()
+	tag.position = Vector2((d.size.x - tag.size.x) / 2.0, -tag.size.y / 2.0)
 	var tw := create_tween()
-	tw.tween_property(d, "modulate", Color(1.6, 1.5, 1.2), 0.12)
-	tw.tween_property(_root, "modulate:a", 0.0, 0.35)
+	tw.set_parallel()
+	for k in _doors.size():
+		if k != i:
+			tw.tween_property(_doors[k], "modulate", Color(0.4, 0.42, 0.5, 0.8), 0.15)
+			tw.tween_property(_doors[k], "scale", Vector2.ONE * 0.96, 0.15)
+	tw.tween_property(d, "scale", Vector2.ONE * 1.06, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(d, "modulate", Color(1.35, 1.3, 1.1), 0.1)
+	tw.chain().tween_property(d, "modulate", Color.WHITE, 0.2)
+	tw.chain().tween_interval(0.45)
+	tw.chain().tween_property(_root, "modulate:a", 0.0, 0.35)
 	tw.tween_callback(func() -> void:
 		remove_from_group("modal_overlay")
 		get_tree().paused = false

@@ -38,7 +38,7 @@ const LINES := {
 	&"twist_hyper": [["twist_hyper", "Reactor surge! Everything's moving faster!"]],
 }
 ## Minimum seconds between any two lines, and before the same line can play again.
-const GAP := 4.0
+const GAP := 7.0
 const REPEAT := {&"wave": 25.0, &"clear": 30.0, &"last": 45.0, &"low_hp": 30.0, &"overdrive": 40.0}
 const DEFAULT_REPEAT := 20.0
 ## Said once per run only.

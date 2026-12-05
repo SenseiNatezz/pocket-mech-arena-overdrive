@@ -89,7 +89,7 @@ func _ready() -> void:
 	_spawn_t = 0.6
 	_build_sprites(s)
 	_fx = Node2D.new()
-	_fx.z_index = 1
+	_fx.z_index = 25  # (over the damage numbers, z 20)
 	_fx.draw.connect(_draw_fx)
 	add_child(_fx)
 	_orbit = 1.0 if randf() < 0.5 else -1.0
@@ -443,13 +443,19 @@ func _draw_fx() -> void:
 		var a := _slash_dir.angle()
 		var k := _slash_t / 0.3
 		ci.draw_arc(_slash_dir * 30.0, 100.0, a - 1.1, a + 1.1, 24, Color(0.75, 0.95, 1.0, k), 9.0 * k + 2.0, true)
-	# Name + health bar, always shown.
+	# Name plate + health bar, always shown - UNDER the mech, so the damage numbers (which pop at the mech and
+	# rise) never cover it; a dark plate keeps it readable over any floor.
 	var w := 92.0
-	var y := -hit_radius * 1.9 - 10.0
+	var y := hit_radius * 1.75 + 8.0
 	var font: Font = UiFont.BOLD
 	var label := "RIVAL  %s" % String(info.get("name", "MECH"))
-	ci.draw_string_outline(font, Vector2(-w, y - 6.0), label, HORIZONTAL_ALIGNMENT_CENTER, w * 2.0, 13, 4, Color(0, 0, 0, 0.85))
-	ci.draw_string(font, Vector2(-w, y - 6.0), label, HORIZONTAL_ALIGNMENT_CENTER, w * 2.0, 13, RED.lerp(Color.WHITE, 0.35))
-	var bw := w * 1.1
+	var fs := 15
+	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var bw := maxf(w * 1.1, tw + 16.0)
+	var plate := Rect2(-bw / 2.0 - 4.0, y - 3.0, bw + 8.0, 31.0)
+	ci.draw_rect(plate, Color(0.05, 0.0, 0.02, 0.72))
+	ci.draw_rect(plate, Color(RED, 0.7), false, 1.5)
 	ci.draw_rect(Rect2(-bw / 2.0, y, bw, 6.0), Color(0, 0, 0, 0.7))
 	ci.draw_rect(Rect2(-bw / 2.0, y, bw * clampf(hp / max_hp, 0.0, 1.0), 6.0), RED.lerp(Color.WHITE, _flash * 0.5))
+	ci.draw_string_outline(font, Vector2(-w * 2.0, y + 23.0), label, HORIZONTAL_ALIGNMENT_CENTER, w * 4.0, fs, 4, Color(0, 0, 0, 0.9))
+	ci.draw_string(font, Vector2(-w * 2.0, y + 23.0), label, HORIZONTAL_ALIGNMENT_CENTER, w * 4.0, fs, RED.lerp(Color.WHITE, 0.45))

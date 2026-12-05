@@ -3,8 +3,9 @@ extends Enemy
 ## WARP TOWER (the WARP TOWERS sector objective, environment/sector_objective.gd): a stationary pylon that rises
 ## out of the floor and keeps warping in small packs of Scrap Mites (PACK every PACK_EVERY seconds, while fewer
 ## than MAX_MITES of its own are out) until it's destroyed. Tough, never moves, no contact damage. It always
-## shows its health bar, and the HUD points arrows at it (group "objective_markers"). Drawn in code: an armoured
-## hex base, a glowing warp core in a slowly turning ring cage, and a beam of light pulsing up out of the top.
+## shows its health bar, and the HUD points arrows at it (group "objective_markers"). Art: the painted armoured
+## warp gate (assets/hq/objectives/warp_tower.png, seen from above) rising out of the floor, with its portal glow
+## pulsing, two energy rings turning around it and a beam of light pulsing up out of the middle.
 
 const CYAN := Color(0.35, 0.95, 1.0)
 const BASE_HP := 520.0
@@ -12,6 +13,9 @@ const PACK := 4
 const PACK_EVERY := Vector2(7.0, 9.5)
 const MAX_MITES := 12
 const RISE := 0.8
+const ART := preload("res://assets/hq/objectives/warp_tower.png")
+## How wide the gate is drawn (world px).
+const ART_SIZE := 124.0
 
 ## Set by the objective before it enters the tree: the arena's world node (where mites go) and its HP scale.
 var world: Node
@@ -26,7 +30,7 @@ func _init() -> void:
 	move_speed = 0.0
 	acceleration = 0.0
 	contact_damage = 0.0
-	hit_radius = 34.0
+	hit_radius = 46.0
 
 
 func _ready() -> void:
@@ -46,7 +50,7 @@ func _think(delta: float) -> void:
 	if _pack_t > 0.0:
 		return
 	_pack_t = randf_range(PACK_EVERY.x, PACK_EVERY.y)
-	_mites.assign(_mites.filter(func(m: Node) -> bool: return is_instance_valid(m) and not m.get("dead")))
+	_mites.assign(_mites.filter(func(m) -> bool: return is_instance_valid(m) and not m.get("dead")))
 	if _mites.size() >= MAX_MITES or world == null:
 		return
 	# Warp ring, then the pack spills out of it.
@@ -81,37 +85,33 @@ func _physics_process(delta: float) -> void:
 func _draw() -> void:
 	var k := _rise
 	var pulse := 0.5 + 0.5 * sin(_t * 5.0)
+	var half := ART_SIZE * 0.5
 	# Ground glow + soft shadow.
-	draw_texture_rect(GroundFx.GLOW, Rect2(-62, -36, 124, 76), false, Color(0, 0, 0, 0.4))
-	draw_texture_rect(GroundFx.GLOW, Rect2(-80, -50, 160, 100), false, Color(CYAN, 0.18 + 0.12 * pulse))
-	# Hex base (armoured plates, lit from the top-left).
-	var base := PackedVector2Array()
-	for i in 6:
-		base.append(Vector2.from_angle(TAU * i / 6.0 + PI / 6.0) * Vector2(40, 28))
-	draw_colored_polygon(base, tint(Color(0.17, 0.2, 0.26)))
-	var rim := base.duplicate()
-	rim.append(base[0])
-	draw_polyline(rim, tint(Color(0.45, 0.55, 0.65)), 2.0, true)
-	# The pylon rises out of the base: two armoured legs and a warp core between them.
-	var h := 64.0 * k
-	for s in [-1.0, 1.0]:
-		var leg := PackedVector2Array([Vector2(16 * s, 4), Vector2(24 * s, 4), Vector2(14 * s, -h), Vector2(8 * s, -h)])
-		draw_colored_polygon(leg, tint(Color(0.24, 0.28, 0.36) if s < 0.0 else Color(0.15, 0.18, 0.24)))
-	var core := Vector2(0, -h * 0.55)
-	draw_texture_rect(GroundFx.GLOW, Rect2(core - Vector2(34, 34), Vector2(68, 68)), false, Color(CYAN, 0.55 + 0.3 * pulse))
-	draw_circle(core, 9.0 * k, tint(Color(0.85, 1.0, 1.0)))
-	# Two cage rings turning around the core (flattened: seen from above at an angle).
+	draw_texture_rect(GroundFx.GLOW, Rect2(-half * 1.1, -half * 0.9, half * 2.2, half * 2.1), false, Color(0, 0, 0, 0.45 * k))
+	draw_texture_rect(GroundFx.GLOW, Rect2(-half * 1.4, -half * 1.4, half * 2.8, half * 2.8), false,
+		Color(CYAN, (0.16 + 0.12 * pulse) * k))
+	# The gate grows up out of the floor; a hit flashes it bright, Frost chills it blue.
+	var s := 0.55 + 0.45 * k
+	var m := tint(Color.WHITE) * (1.0 + 0.9 * _flash)
+	m.a = clampf(k * 1.4, 0.0, 1.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * s)
+	draw_texture_rect(ART, Rect2(-half, -half, ART_SIZE, ART_SIZE), false, m)
+	# The portal: a pulsing glow in the middle and two energy rings turning opposite ways around it.
+	draw_texture_rect(GroundFx.GLOW, Rect2(-half * 0.42, -half * 0.42, half * 0.84, half * 0.84), false,
+		Color(Color(0.8, 1.0, 1.0), (0.2 + 0.3 * pulse) * k))
 	for r in 2:
 		var a0 := _t * (1.6 if r == 0 else -1.1)
-		draw_arc(core, 20.0 + r * 7.0, a0, a0 + PI * 1.3, 18, Color(CYAN, 0.8), 2.0, true)
-	# Beam out of the top.
+		var rr := half * (0.36 + r * 0.1)
+		for j in 2:
+			draw_arc(Vector2.ZERO, rr, a0 + PI * j, a0 + PI * j + PI * 0.55, 14, Color(CYAN, 0.75 * k), 2.0, true)
+	draw_set_transform(Vector2.ZERO)
+	# Beam out of the middle.
 	if k >= 1.0:
-		var top := Vector2(0, -h)
 		for i in 6:
 			var kk := float(i) / 6.0
-			draw_rect(Rect2(top.x - 5.0 * (1.0 - kk), top.y - 24.0 * (i + 1), 10.0 * (1.0 - kk), 24.0),
-				Color(CYAN, (0.35 + 0.2 * pulse) * (1.0 - kk)))
-	draw_hp_bar(-h - 20.0)
+			draw_rect(Rect2(-6.0 * (1.0 - kk), -24.0 * (i + 1), 12.0 * (1.0 - kk), 24.0),
+				Color(CYAN, (0.3 + 0.2 * pulse) * (1.0 - kk)))
+	draw_hp_bar(-half * s - 16.0)
 
 
 ## Always shows its bar (an objective target, not a robot that comes to you).

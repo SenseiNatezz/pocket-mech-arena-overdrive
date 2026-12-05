@@ -135,9 +135,11 @@ has its own thruster flame. The cards show what a part changes against the one y
 puts it on, and you can swap between owned parts any time. The Hover Skirt, Twin Booster and Missile Rack
 open with the Campaigner, Survivor and Tank Buster contracts.
 
+**GAUNTLET (one-life run):** the third card on the main menu. All 8 arenas back to back on one life: your level, upgrades, blessings, salvaged pieces and limb damage carry from arena to arena, and so do your HP (+50% patch-up between arenas) and repair kits. There is no RETRY or RETRY BOSS; dying ends the run with a summary (arenas cleared, level, time, kills, the run's scrap) and RESTART starts a new run from arena 1. Every arena cleared pays a growing RUN STREAK scrap bonus (250 x arenas so far), and finishing all 8 pays 2,500 more. The best run and full clears are saved and shown on the card.
+
 **Salvage combat + limb damage (every run):** the four part slots are also your mech's limbs. Hits wear down
-one limb at a time (hits from behind find the backpack) and the limb doll beside the HP bar shows them
-green -> amber -> red. A BROKEN limb costs you until it's fixed: HEAD = no crits and -10% damage, ARMS = -35%
+one limb at a time (hits from behind find the backpack) and the limb display beside the HP bar (your own mech's outline) shows them
+blue -> amber -> red. A BROKEN limb costs you until it's fixed: HEAD = no crits and -10% damage, ARMS = -35%
 attack speed and -15% damage, LEGS = -25% move speed, BACKPACK = +60% boost cooldown. Repair kits patch every
 limb by half (even at full HP). Destroyed robots leave pieces of themselves behind: a melee kill tears one off
 35% of the time, a gun kill 7%, elites, rival pilots and bosses always drop one. Every robot type has its own
@@ -225,6 +227,7 @@ Run these from the project folder. `--temp-save` keeps tests away from your real
 - `godot --headless --path . -- --arena=1 --sector=1 --no-intro --no-rival --objective=towers --temp-save --attach=res://tools/variety_test.gd` checks weapon evolutions (all 13 fire), the 8 mech traits, part crates (rival drops, found-only parts, banking), the 3 bonus objectives and the pit stop (buy, reroll, lock, then the route doors)
 - `godot --headless --path . res://environment/test_range.tscn -- --goals-test --temp-save` checks the Gold Salvager, Threat tiers and Contracts
 - `godot --headless --path . res://environment/test_range.tscn -- --parts-test --temp-save` checks the mech parts (stock defaults, buying, contract locks, saving, every part's stats and perks, the Hangar PARTS tab; add `--portrait` for the phone layout)
+- `godot --headless --path . -- --arena=1 --sector=1 --no-intro --no-rival --temp-save --attach=res://tools/gauntlet_test.gd` checks the GAUNTLET run (starting one, no retries, build + HP + kits carrying to the next arena, the streak and completion bonuses, RUN OVER / GAUNTLET COMPLETE panels, NEW RUN, the saved best run, normal campaign retries coming back). Preview: `-- --arena=1 --sector=1 --no-intro --no-rival --temp-save --attach=res://tools/gauntlet_shots.gd --gauntlet-shot=PATH.png [--gauntlet-win]`
 - `godot --headless --path . res://environment/test_range.tscn -- --salvage-test --temp-save` checks salvage combat and limb damage (limb wear, what each broken limb costs, kit repairs, drops and their odds, bolting pieces on, full slots, the HUD feed, a new run clearing it; add `--portrait`). Preview: `-- --arena=1 --no-intro --temp-save --attach=res://tools/salvage_shots.gd --salvage-shot=PATH.png`
 - `godot --headless --path . -- --arena=1 --sector=1 --no-intro --no-rival --chaos --curse=strain --temp-save --attach=res://tools/chaos_test.gd` checks the Chaos Rift (curses, the wave plate, the curse lifting after wave 3, blessing rolls and rarities, the third door, sealing at low HP, the HP toll, retries and new runs). `--chaos` always offers the rift door, `--curse=ID` curses the starting sector. Preview: `-- --arena=1 --sector=1 --no-intro --no-rival --chaos --curse=horde --temp-save --attach=res://tools/chaos_shots.gd --chaos-out=DIR`
 - `godot --headless --path . -- --arena=1 --no-intro --temp-save --difficulty=3 --threat=5 --salvager=1 --goals-arena-test` checks Salvager spawning, the Threat boss escort and bounties in a real arena

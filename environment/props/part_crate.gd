@@ -25,6 +25,9 @@ var _opened := false
 var _column: Node2D
 var _beam: Node2D
 const SIZE := 1.3
+## The painted crate, drawn ART_SIZE units across (x SIZE on screen).
+const ART := preload("res://assets/hq/objectives/part_crate.png")
+const ART_SIZE := 54.0
 
 
 func _ready() -> void:
@@ -145,25 +148,11 @@ func _draw() -> void:
 	draw_texture_rect(GLOW, Rect2(Vector2(-30, -12) * sk * SIZE + Vector2(3, 8), Vector2(60, 26) * sk * SIZE), false,
 		Color(0, 0, 0, 0.45))
 	draw_set_transform(lift, 0.0, Vector2.ONE * SIZE)
-	# The crate: a squat armoured box (top face lighter), violet trim, a glowing core window with a "?" in it.
-	var body := PackedVector2Array([Vector2(-20, -10), Vector2(20, -10), Vector2(24, -4), Vector2(24, 14), Vector2(20, 18),
-		Vector2(-20, 18), Vector2(-24, 14), Vector2(-24, -4)])
-	draw_colored_polygon(body, Color(0.16, 0.13, 0.22))
-	var top := PackedVector2Array([Vector2(-20, -22), Vector2(20, -22), Vector2(24, -16), Vector2(24, -4), Vector2(20, -10),
-		Vector2(-20, -10), Vector2(-24, -4), Vector2(-24, -16)])
-	draw_colored_polygon(top, Color(0.3, 0.26, 0.4))
-	var edge := body.duplicate()
-	edge.append(body[0])
-	draw_polyline(edge, Color(COLOR, 0.95), 2.0, true)
-	draw_line(Vector2(-20, -22), Vector2(20, -22), Color(HOT, 0.8), 2.0)
-	draw_line(Vector2(-24, -16), Vector2(-24, -4), Color(COLOR, 0.8), 2.0)
-	draw_line(Vector2(24, -16), Vector2(24, -4), Color(COLOR, 0.8), 2.0)
-	# Hazard chevrons on the front.
-	for s in [-1.0, 1.0]:
-		draw_colored_polygon(PackedVector2Array([Vector2(16 * s, 0), Vector2(20 * s, 4), Vector2(16 * s, 8), Vector2(12 * s, 4)]),
-			Color(COLOR, 0.7))
+	# The crate: the painted armoured parts case (assets/hq/objectives/part_crate.png), seen from above, with a soft
+	# violet glow behind it and its gear emblem pulsing.
 	var pulse := 0.6 + 0.4 * sin(_t * 6.0)
-	draw_rect(Rect2(-9, -2, 18, 14), Color(0.05, 0.02, 0.1))
-	draw_texture_rect(GLOW, Rect2(-16, -10, 32, 30), false, Color(COLOR, 0.6 * pulse))
-	draw_string(ThemeDB.fallback_font, Vector2(-9, 10), "?", HORIZONTAL_ALIGNMENT_CENTER, 18, 13, HOT)
+	var half := ART_SIZE * 0.5
+	draw_texture_rect(GLOW, Rect2(-half * 1.5, -half * 1.5, half * 3.0, half * 3.0), false, Color(COLOR, 0.35 + 0.2 * pulse))
+	draw_texture_rect(ART, Rect2(-half, -half, ART_SIZE, ART_SIZE), false)
+	draw_texture_rect(GLOW, Rect2(-half * 0.5, -half * 0.5, half, half), false, Color(HOT, 0.12 + 0.22 * pulse))
 	draw_set_transform(Vector2.ZERO)
